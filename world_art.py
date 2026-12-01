@@ -40,7 +40,7 @@ def html(id_: int, am: bool = False, url: str | None = None) -> BeautifulSoup | 
     sleep(1)
     try:
         result = requests.get(url, {'id': id_}, cookies=COOKIES_WA)
-    except requests.exceptions.ConnectTimeout:
+    except requests.exceptions.ConnectTimeout and requests.exceptions.ConnectionError:
         report(f"wa.html({id_}, {am}, {url})", am, False)
         return
     if result.ok:
@@ -96,7 +96,7 @@ def search_anime(search: str, year: int, form: str, pages: dict[int, BeautifulSo
     try:
         data = requests.get(WA + 'search.php', cookies=COOKIES_WA,
                             params={'public_search': search_, 'global_sector': AN})
-    except requests.exceptions.ConnectTimeout:
+    except requests.exceptions.ConnectTimeout and requests.exceptions.ConnectionError:
         report(f"wa.search_anime('{search}', {year}, '{form if form else ''}')", ok=False)
         return
     data = BeautifulSoup(data.content, "html.parser")
@@ -203,7 +203,7 @@ def search_manga(search: str, year: int, pages: dict[int, BeautifulSoup] = {},
     try:
         data = requests.get(WA + 'search.php', cookies=COOKIES_WA,
                             params={'public_search': search_, 'global_sector': M})
-    except requests.exceptions.ConnectTimeout:
+    except requests.exceptions.ConnectTimeout and requests.exceptions.ConnectionError:
         report(f"wa.search_anime('{search}', {year})", ok=False)
         return
     data = BeautifulSoup(data.content, "html.parser")
@@ -829,7 +829,7 @@ def search_people(name_rom: str) -> dict[str, str] | None:
     try:
         page = requests.get(WA + 'search.php', cookies=COOKIES_WA,
                             params={'public_search': name_rom, 'global_sector': "people"})
-    except requests.exceptions.ConnectTimeout:
+    except requests.exceptions.ConnectTimeout and requests.exceptions.ConnectionError:
         report(f"wa.search_people('{name_rom}')", ok=False)
         return
     page = BeautifulSoup(page.content, "html.parser")
