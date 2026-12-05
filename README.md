@@ -9,8 +9,8 @@
 ![Static Badge](https://img.shields.io/badge/requests-2.34.2-black)
 ![Static Badge](https://img.shields.io/badge/BeautifulSoup-4.15.0-black)
 ![Static Badge](https://img.shields.io/badge/python_dateutil-2.9.0-black)
-![Static Badge](https://img.shields.io/badge/shikimori-api-1.0.1-black)
-![Static Badge](https://img.shields.io/badge/mysqlclient-2.2.7-black)
+![Static Badge](https://img.shields.io/badge/shikimori_api-1.0.1-%23343434)
+![Static Badge](https://img.shields.io/badge/mysqlclient-2.2.7-%234479A1)
 ![Static Badge](https://img.shields.io/badge/Pillow-11.2.1-black)
 
 ### Цели приложения
@@ -55,15 +55,17 @@
 
     4.2. **World Art**. Anime (с указанием связанной манги).
 
-    4.3. **Shikimori**. Anime.
+    4.3. **Shikimori**. Манга.
 
-    4.4. **AnimeNewsNetwork**. Манга.
+    4.4. **Shikimori**. Anime.
 
-    4.5. **AnimeNewsNetwork**. Anime (с указанием связанной манги).
+    4.5. **AnimeNewsNetwork**. Манга.
 
-    4.6. **Wikipedia**.
+    4.6. **AnimeNewsNetwork**. Anime (с указанием связанной манги).
 
-    4.7. (_Временно выключено._) **MangaUpdates**.
+    4.7. **Wikipedia**.
+
+    4.8. (_Временно выключено._) **MangaUpdates**.
 
 5. Проверка наличия наименований **AnimeNewsNetwork** и **Wikipedia** в **World Art**:
     поиск и добавление отсутствующих страниц. (Почти обратная процедура пунктам **3.3** и **3.5**, после чего новые

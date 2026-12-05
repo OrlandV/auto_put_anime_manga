@@ -49,12 +49,14 @@ def ann_pages_in_wa(_ann_anime_pages: dict[int, Element], _ann_manga_pages: dict
     return ann.pages(_ann_anime_pages, _ann_manga_pages, _ann_rm)
 
 
-def ann_pages_in_sh(_ann_anime_pages: dict[int, Element], _ann_manga_pages: dict[int, Element],
-                    _sh_anime_pages: dict[int, dict[str, str | int | dict[str, str] |
-                                                         list[str | dict[str, int | str] | None] | None]],
-                    _sh_manga_pages: dict[int, dict[str, str | int | dict[str, str] |
-                                                         list[str | dict[str, int | str] | None] | None] | None],
-                    _ann_rm: dict[int, int]) -> tuple[dict[int, Element], dict[int, Element], dict[int, int]]:
+def ann_pages_in_sh(
+        _ann_anime_pages: dict[int, Element], _ann_manga_pages: dict[int, Element],
+        _sh_anime_pages: dict[int, dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] |
+                                             bool | None]],
+        _sh_manga_pages: dict[int, dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] |
+                                             bool | None]],
+        _ann_rm: dict[int, int]
+) -> tuple[dict[int, Element], dict[int, Element], dict[int, int]]:
     """
     Получение XML-страниц из ANN по ссылкам в БД SH.
     :param _ann_anime_pages: Словарь {ANN_ID: XML} XML-страниц anime из ANN.
@@ -70,11 +72,11 @@ def ann_pages_in_sh(_ann_anime_pages: dict[int, Element], _ann_manga_pages: dict
             id_ = sh.ann_anime_id(anime['id'])
             if id_ and id_ not in _ann_anime_pages:
                 _ann_anime_pages[id_] = ann.xml(id_)
-    # if _sh_manga_pages:
-    #     for manga in _sh_manga_pages.values():
-    #         id_ = sh.ann_manga_id(manga['id'])
-    #         if id_ and id_ not in _ann_manga_pages:
-    #             _ann_manga_pages[id_] = ann.xml(id_)
+    if _sh_manga_pages:
+        for manga in _sh_manga_pages.values():
+            id_ = sh.ann_manga_id(manga['id'])
+            if id_ and id_ not in _ann_manga_pages:
+                _ann_manga_pages[id_] = ann.xml(id_)
     return ann.pages(_ann_anime_pages, _ann_manga_pages, _ann_rm)
 
 
@@ -161,8 +163,8 @@ def notes(mdata: dict) -> str:
     d = True if not mdata['date_of_premiere'] or (
             mdata['date_of_premiere'] and mdata['date_of_premiere'] == month(mdata['date_of_premiere'])) else False
     return (f'{'Нет инф-и о' if v or c or d else ''}{' кол-ве' if v or c else ''}{' томов' if v else ''}'
-            f'{',' if v and c else ''}{' глав' if c else ''}{' и' if (v or c) and d else ''}'
-            f'{' точной дате премьеры' if d else ''}{'.' if v or c or d else ''}')
+            f'{',' if v and c and d else (' и' if v and c else '')}{' глав' if c else ''}'
+            f'{' и' if (v or c) and d else ''}{' точной дате премьеры' if d else ''}{'.' if v or c or d else ''}')
 
 
 def data_join() -> dict[str, list[dict[str, str | list[dict[str, str]] | int | list[str] | None]]]:
@@ -171,6 +173,31 @@ def data_join() -> dict[str, list[dict[str, str | list[dict[str, str]] | int | l
     :return: Единый словарь данных следующего формата:
         {'manga': Список_словарей_данных_по_манге, 'anime': Список_словарей_данных_по_anime}
     """
+    def mann(_annid: int | None) -> None:
+        """
+        Поиск соответствующей манги в словаре ANN и дополнение недостающими данными единого словаря данных по манге.
+        :param _annid: ID манги в ANN.
+        """
+        if ann_data and M in ann_data:
+            nonlocal mdata, ids
+            md = int(mdata['date_of_premiere'][:4])
+            for annid, anndata in ann_data[M].items():
+                annd = int(anndata['date_of_premiere'][:4])
+                if int(annid) == _annid or (
+                        (annd == md or annd == md + 1) and anndata['name_rom']
+                        and normal_name(anndata['name_rom'].lower().replace("-hen", " hen").replace("-", ""))
+                                .replace("ou", "o") == normal_name(mdata['name_rom'].lower().replace("-hen", " hen")
+                                                                           .replace("-", "")).replace("ou", "o")
+                        and maut(anndata['author_of_manga'])):
+                    for tit in ('name_orig', 'name_rom', 'name_eng', 'name_rus', 'number_of_volumes', 'poster'):
+                        if not mdata[tit] and anndata[tit]:
+                            mdata[tit] = anndata[tit]
+                    if mdata['date_of_premiere'] != anndata['date_of_premiere']:  # annd == md and
+                        mdata['date_of_premiere'] = anndata['date_of_premiere']
+                    mdata['ann_id'] = annid
+                    ids[M]['ANN'].append(annid)
+                    break
+
     def maut(_aut: list[dict[str, str]]) -> bool:
         """
         Сверка имён (ромадзи и оригинальных) авторов манги.
@@ -366,7 +393,7 @@ def data_join() -> dict[str, list[dict[str, str | list[dict[str, str]] | int | l
         tit_v = {'date_of_premiere': '1900-12-31', 'genre': [22]}  # Индекс значения «—<Не определён>—».
         if _am:
             _res = mdata
-            tit_v.update({'number_of_volumes': 1, 'number_of_chapters': 1})
+            tit_v.update({'number_of_volumes': 1, 'number_of_chapters': 1, 'publication': [160]})
         else:
             _res = adata
             tit_v.update({'studio': [1], 'duration': "00:00:01"})  # Индекс значения «—<Нет информации>—».
@@ -392,26 +419,27 @@ def data_join() -> dict[str, list[dict[str, str | list[dict[str, str]] | int | l
                         mdata[tit].append(ap)
             if len(wadata['genre']):
                 mdata['genre'] = wadata['genre']
-            if M in ann_data:
-                md = int(mdata['date_of_premiere'][:4])
-                for annid, anndata in ann_data[M].items():
-                    annd = int(anndata['date_of_premiere'][:4])
-                    if int(annid) == wadata['ann'] or (
-                            (annd == md or annd == md + 1) and anndata['name_rom']
-                            and normal_name(anndata['name_rom'].lower().replace("-hen", " hen").replace("-", ""))
-                                    .replace("ou", "o") == normal_name(mdata['name_rom'].lower().replace("-hen", " hen")
-                                                                       .replace("-", "")).replace("ou", "o")
-                            and maut(anndata['author_of_manga'])):
-                        for tit in ('name_orig', 'name_rom', 'name_eng', 'name_rus', 'number_of_volumes', 'poster'):
-                            if not mdata[tit] and anndata[tit]:
-                                mdata[tit] = anndata[tit]
-                        if mdata['date_of_premiere'] != anndata['date_of_premiere']:  # annd == md and
-                            mdata['date_of_premiere'] = anndata['date_of_premiere']
-                        mdata['ann_id'] = annid
-                        ids[M]['ANN'].append(annid)
-                        break
+            mann(wadata['ann'])
             mwp(1)
             # mmu(1)
+            mdata['notes'] = notes(mdata)
+            mdata = not_none()
+            res[M].append(mdata)
+    if M in sh_data:
+        for shid, shdata in sh_data[M].items():
+            mdata = {'sh_id': shid}
+            for tit in ('name_orig', 'name_rom', 'name_eng', 'name_rus',
+                        'number_of_volumes', 'number_of_chapters', 'date_of_premiere', 'poster'):
+                mdata[tit] = shdata[tit] if tit in shdata and shdata[tit] else None
+            for tit in ('author_of_manga', 'genre'):
+                mdata[tit] = shdata[tit] if tit in shdata and len(shdata[tit]) else []
+            if len(shdata['publication']):
+                mdata['publication'] = []
+                for p in shdata['publication'].values():
+                    mdata['publication'].append(p)
+            ids[M]['SH'].append(shid)
+            mann(shdata['ann'])
+            mwp(1)
             mdata['notes'] = notes(mdata)
             mdata = not_none()
             res[M].append(mdata)
@@ -640,8 +668,13 @@ if __name__ == '__main__':
         wa_anime_pages = wa.anime_pages_from_manga(wa_anime_pages, wa_manga_pages)
 
     # SH
-    sh_anime_pages = sh.search_anime(title, year, form)
-    sh_manga_pages = {0: None}  # Заглушка
+    sh_anime_pages = sh.search_anime(title, year, form) if A_M == A else None
+    sh_manga_pages = sh.search_manga(title, year) if A_M == M else None
+    sh_rm = {}
+    if sh_anime_pages and len(sh_anime_pages):
+        sh_manga_pages, sh_rm = sh.manga_pages_from_anime(sh_anime_pages, sh_manga_pages)
+    if sh_manga_pages and len(sh_manga_pages):
+        sh_anime_pages = sh.anime_pages_from_manga(sh_manga_pages, sh_anime_pages)
 
     # ANN
     print(f"ann.search_pages('{title}', {year}, '{form}')")
@@ -688,9 +721,14 @@ if __name__ == '__main__':
         wa_data[A] = {id_: wa.extraction_anime(page, wa_rm[id_] if id_ in wa_rm else None)
                       for id_, page in wa_anime_pages.items()}
     sh_data = {}
+    if sh_manga_pages and len(sh_manga_pages):
+        print("{id_: sh.extraction_manga(manga) for id_, manga in sh_manga_pages.items()}")
+        sh_data[M] = {id_: sh.extraction_manga(manga) for id_, manga in sh_manga_pages.items()}
     if sh_anime_pages and len(sh_anime_pages):
-        print("{id_: sh.extraction_anime(anime) for id_, anime in sh_anime_pages.items()}")
-        sh_data[A] = {id_: sh.extraction_anime(anime) for id_, anime in sh_anime_pages.items()}
+        print("{id_: sh.extraction_anime(anime, sh_rm[id_] if id_ in sh_rm else None) "
+              "for id_, anime in sh_anime_pages.items()}")
+        sh_data[A] = {id_: sh.extraction_anime(anime, sh_rm[id_] if id_ in sh_rm else None)
+                      for id_, anime in sh_anime_pages.items()}
     ann_data = {}
     if ann_manga_pages and len(ann_manga_pages):
         print("{id_: ann.extraction_manga(id_, ann_xml) for id_, ann_xml in ann_manga_pages.items()}")

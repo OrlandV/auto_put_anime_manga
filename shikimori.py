@@ -6,8 +6,8 @@ from shikimori_api import Shikimori
 
 # from input import *
 from config import FORM_WA_SH, FORM_SH_WA, IGNORED_GENRES, GENRES_SH
-from decode_name import hours_minutes
-from constants import SH
+from decode_name import normal_name, hours_minutes
+from constants import A, M, SH
 
 
 # OAuth
@@ -32,7 +32,7 @@ from constants import SH
 session = Shikimori()
 api = session.get_api()
 
-external_links = None
+external_links = {}
 
 # GET /api/animes?search=KonoSuba&kind=movie
 # animes = api.animes.GET(search=title, kind=FORM_WA_SH[form], season=str(year))
@@ -51,36 +51,149 @@ external_links = None
 # print(a1s)
 
 
-def search_anime(search: str, year: int, form: str
-                 ) -> dict[int, dict[str, str | int | dict[str, str] | list[str | dict[str, int | str] | None] | None]]:
+def search_anime(
+        search: str, year: int, form: str
+) -> dict[int, dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] | bool | None]]:
     """
     Поиск anime в SH.
     :param search: Наименование anime.
     :param year: Год премьеры.
     :param form: Формат.
-    :return: Список словарей данных по anime в SH.
+    :return: Словарь словарей данных по anime в SH.
     """
     animes = api.animes.GET(search=search, season=str(year), kind=FORM_WA_SH[form])
     return {anime['id']: api.animes(anime['id']).GET() for anime in animes}
 
 
-def ann_manga_id(manga: dict[str, str | int | dict[str, str] | list[str | dict[str, int | str] | None] | None] | None
-                 ) -> int | None:
+def search_manga(
+        search: str, year: int
+) -> dict[int, dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] | bool | None]]:
+    """
+    Поиск манги в SH.
+    :param search: Наименование манги.
+    :param year: Год премьеры.
+    :return: Словарь словарей данных по манге в SH.
+    """
+    mangas = api.mangas.GET(search=search, season=str(year), kind="!light_novel,!novel,!doujin")
+    return {manga['id']: api.mangas(manga['id']).GET() for manga in mangas
+            if normal_name(manga['name']) == normal_name(search)}
+
+
+def manga_pages_from_anime(
+        sh_anime_pages: dict[int, dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] |
+                                            bool | None]],
+        sh_manga_pages: dict[int, dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] |
+                                            bool | None]]
+) -> tuple[dict[int, dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] | bool | None]],
+           dict[int, int]]:
+    """
+    Поиск связанной с anime манги и добавление её в словарь страниц манги в SH.
+    А также составление словаря связей anime с мангой.
+    :param sh_anime_pages: Словарь словарей данных по anime в SH.
+    :param sh_manga_pages: Словарь словарей данных по манге в SH.
+    :return: Кортеж: обновлённый словарь страниц манги в SH и словарь связей anime с мангой.
+    """
+    def related_manga(mid: int) -> None:
+        """
+        Добавление манги в словарь страниц манги в SH.
+        :param mid: ID манги в SH.
+        """
+        nonlocal sh_manga_pages
+        manga = api.mangas(mid).GET()
+        if not sh_manga_pages:
+            sh_manga_pages = {}
+        sh_manga_pages[mid] = manga
+        related_m = api.mangas(mid).related.GET()
+        for rel in related_m:
+            if rel[M]:
+                nid = rel[M]['id']
+                if nid not in sh_manga_pages:
+                    related_manga(nid)
+
+    rm = {}
+    for aid, anime in sh_anime_pages.items():
+        related = api.animes(aid).related.GET()
+        for el in related:
+            if el[M]:
+                mid = el[M]['id']
+                if not sh_manga_pages or mid not in sh_manga_pages:
+                    related_manga(mid)
+                rm[aid] = mid
+    return sh_manga_pages, rm
+
+
+def related_anime(
+        aid: int,
+        sh_anime_pages: dict[int, dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] |
+                                            bool | None]]
+) -> dict[int, dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] | bool | None]]:
+    """
+    Поиск связанного anime в SH и добавление его в словарь страниц anime в SH.
+    :param aid: ID anime в SH.
+    :param sh_anime_pages: Словарь словарей данных по anime в SH.
+    :return: Обновлённый словарь словарей данных по anime в SH.
+    """
+    anime = api.animes(aid).GET()
+    if not sh_anime_pages:
+        sh_anime_pages = {}
+    sh_anime_pages[aid] = anime
+    related = api.animes(aid).related.GET()
+    for el in related:
+        if el[A]:
+            nid = el[A]['id']
+            if nid not in sh_anime_pages:
+                sh_anime_pages = related_anime(nid, sh_anime_pages)
+    return sh_anime_pages
+
+
+def anime_pages_from_manga(
+        sh_manga_pages: dict[int, dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] |
+                                            bool | None]],
+        sh_anime_pages: dict[int, dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] |
+                                            bool | None]]
+) -> dict[int, dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] | bool | None]]:
+    """
+    Добавление anime, связанных с мангой из словаря страниц манги в SH, в словарь страниц anime в SH.
+    :param sh_manga_pages: Словарь словарей данных по манге в SH.
+    :param sh_anime_pages: Словарь словарей данных по anime в SH.
+    :return: Обновлённый словарь словарей данных по anime в SH.
+    """
+    for mid, manga in sh_manga_pages.items():
+        related = api.mangas(mid).related.GET()
+        for el in related:
+            if el[A]:
+                aid = el[A]['id']
+                if not sh_anime_pages or aid not in sh_anime_pages:
+                    sh_anime_pages = related_anime(aid, sh_anime_pages)
+    return sh_anime_pages
+
+
+def _manga_id(id_: int, _res: str) -> int | None:
+    """
+    Извлечение ID манги во внешнем ресурсе по ссылке в SH.
+    :param id_: ID манги в БД SH.
+    :return: ID манги во внешнем ресурсе, если найдена ссылка в SH. Иначе — None.
+    """
+    global external_links
+    if M not in external_links:
+        external_links[M] = api.mangas(id_).external_links.GET()
+    for el in external_links[M]:
+        if el['kind'] == _res:
+            return int(el['url'][el['url'].find("?id=") + 4:])
+
+
+def ann_manga_id(id_: int) -> int | None:
     """
     Извлечение ID манги в ANN по ссылке в SH.
-    :param manga: Словарь данных по манге в SH.
+    :param id_: ID манги в БД SH.
     :return: ID манги в ANN, если найдена ссылка в SH. Иначе — None.
     """
-    if manga:
-        external_links = api.mangas(manga['id']).external_links.GET()
-        for el in external_links:
-            if el['kind'] == "anime_news_network":
-                return int(el['url'][el['url'].find("?id=") + 4:])
+    return _manga_id(id_, "anime_news_network")
 
 
 def person(pid: int) -> dict[str, str]:
     """
-    Извлечение персоны из SH.
+    Извлечение персоны из БД SH.
     :param pid: ID персоны в SH.
     :return: Словарь персоны в SH.
     """
@@ -90,6 +203,70 @@ def person(pid: int) -> dict[str, str]:
         n = pn.split()
         res[k] = (n[1] + " " if len(n) > 1 else "") + n[0]
     return res
+
+
+def authors(mid: int) -> dict[int, dict[str, str]]:
+    """
+    Извлечение имён авторов из БД SH.
+    :param mid: ID манги в SH.
+    :return: Словарь словарей авторов манги.
+    """
+    roles = api.mangas(mid).roles.GET()
+    d = []
+    for r in roles:
+        if not r['character'] and "Story & Art" in r['roles']:
+            d.append(person(r['person']['id']))
+    if len(d):
+        return d
+
+
+def publications(publishers: list) -> dict[int, dict[str, str]]:
+    """
+    Извлечение изданий из БД SH.
+    :param publishers: Список издательств.
+    :return: Словарь изданий.
+    """
+    # Пока не понятно, что будет в списке.
+    return publishers if publishers else {}
+
+
+def extraction_manga(
+        manga: dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] | bool | None]
+) -> dict[str, str | dict[int, dict[str, str]] | list[str] | int | None]:
+    """
+    Извлечение манги из SH.
+    :param manga: Словарь данных по манге в SH.
+    :return: Итоговый словарь данных по манге в SH.
+    {
+        'name_orig': str,
+        'name_rom': str,
+        'name_eng': str,
+        'name_rus': str,
+        'author_of_manga': dict[int, dict[str, str]],
+        'date_of_premiere': str,
+        'publication': dict[int, dict[str, str]],
+        'genre': list[str],
+        'poster': str,
+        'wa': int,
+        'ann': int
+    }
+    """
+    print("- sh.extraction_manga(manga):", end=" ")
+    result = {
+        'name_orig': manga['japanese'][0],
+        'name_rom': manga['name'],
+        'name_eng': manga['english'][0],
+        'name_rus': manga['russian'],
+        'author_of_manga': authors(manga['id']),
+        'date_of_premiere': manga['aired_on'],
+        'publication': publications(manga['publishers']),
+        'genre': [GENRES_SH[g['name']] for g in manga['genres'] if g['name'] not in IGNORED_GENRES],
+        'poster': SH + manga['image']['original'],
+        'wa': _manga_id(manga['id'], "world_art"),
+        'ann': _manga_id(manga['id'], "anime_news_network")
+    }
+    print(result['name_rom'])
+    return result
 
 
 # def studios(_studios: list[dict[str, str | int | bool | None] | None]) -> list[str] | None:
@@ -142,9 +319,9 @@ def _anime_id(id_: int, _res: str) -> int | None:
     :return: ID anime во внешнем ресурсе, если найдена ссылка в SH. Иначе — None.
     """
     global external_links
-    if not external_links:
-        external_links = api.animes(id_).external_links.GET()
-    for el in external_links:
+    if A not in external_links:
+        external_links[A] = api.animes(id_).external_links.GET()
+    for el in external_links[A]:
         if el['kind'] == _res:
             return int(el['url'][el['url'].find("?id=") + 4:])
 
@@ -167,11 +344,14 @@ def ann_anime_id(id_: int) -> int | None:
     return _anime_id(id_, "anime_news_network")
 
 
-def extraction_anime(anime: dict[str, str | int | dict[str, str] | list[str | dict[str, int | str] | None] | None] |
-                            None) -> dict[str, str | int | list[str] | list[dict[str, str]] | None]:
+def extraction_anime(
+        anime: dict[str, int | str | dict[str, str] | list[str | dict[str, str | int] | None] | bool | None] | None,
+        mid: int | None = None
+) -> dict[str, str | int | list[str] | list[dict[str, str]] | None]:
     """
     Извлечение anime из SH.
     :param anime: Словарь данных по anime в SH.
+    :param mid: ID связанной манги в SH.
     :return: Итоговый словарь данных по anime в SH.
     {
         'name_orig': str,
@@ -188,7 +368,8 @@ def extraction_anime(anime: dict[str, str | int | dict[str, str] | list[str | di
         'notes': str,
         'poster': str,
         'wa': int,
-        'ann': int
+        'ann': int,
+        ['manga_id': int]
     }
     """
     print("- sh.extraction_anime(anime):", end=" ")
@@ -209,5 +390,7 @@ def extraction_anime(anime: dict[str, str | int | dict[str, str] | list[str | di
         'wa': _anime_id(anime['id'], "world_art"),
         'ann': _anime_id(anime['id'], "anime_news_network")
     }
+    if mid:
+        result[M + '_id'] = mid
     print(result['name_rom'])
     return result
